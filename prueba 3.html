@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Rebote Arcade</title>
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+    }
+    body {
+      margin: 0;
+      background: #09090b;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: 'Segoe UI', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    .contenedor {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas {
+      border: 2px solid #3f3f46;
+      border-radius: 12px;
+      cursor: pointer;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+      max-width: 100vw;
+      max-height: 92dvh;
+      width: auto;
+      height: auto;
+      touch-action: none;
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+    }
+    #panel-gameover {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: rgba(9, 9, 11, 0.88);
+      border-radius: 12px;
+      color: #fff;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      box-sizing: border-box;
+      text-align: center;
+      gap: 10px;
+      touch-action: auto;
+    }
+    #panel-gameover h2 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: 1px;
+      color: #fb7185;
+    }
+    .stats-finales {
+      font-size: 16px;
+      color: #e4e4e7;
+    }
+    .stats-finales span {
+      color: #facc15;
+      font-weight: bold;
+    }
+    .aviso-top {
+      display: none;
+      font-size: 13px;
+      font-weight: bold;
+      color: #4ade80;
+    }
+    .form-record {
+      display: none;
+      gap: 8px;
+      width: 100%;
+      max-width: 310px;
+      justify-content: center;
+      margin-top: 2px;
+    }
+    #input-nombre {
+      flex: 1;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid #52525b;
+      background: #18181b;
+      color: #fff;
+      font-size: 15px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+      -webkit-touch-callout: default;
+    }
+    #input-nombre:focus {
+      border-color: #38bdf8;
+    }
+    #btn-guardar {
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: none;
+      background: #38bdf8;
+      color: #09090b;
+      font-weight: bold;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    #btn-guardar:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    #estado-envio {
+      font-size: 12px;
+      min-height: 16px;
+      color: #a1a1aa;
+    }
+    .ranking-box {
+      width: 100%;
+      max-width: 320px;
+      background: rgba(24, 24, 27, 0.9);
+      border: 1px solid #27272a;
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-sizing: border-box;
+    }
+    .ranking-titulo {
+      font-size: 12px;
+      font-weight: bold;
+      text-transform: uppercase;
+      color: #facc15;
+      margin-bottom: 6px;
+      letter-spacing: 0.5px;
+    }
+    #lista-ranking {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      font-size: 13px;
+    }
+    #lista-ranking li {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    #lista-ranking li:last-child {
+      border-bottom: none;
+    }
+    #btn-reintentar {
+      margin-top: 4px;
+      padding: 11px 22px;
+      border-radius: 999px;
+      border: none;
+      background: #4ade80;
+      color: #09090b;
+      font-weight: bold;
+      font-size: 15px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+<div class="contenedor">
+  <canvas id="juego" width="400" height="600"></canvas>
+
+  <div id="panel-gameover">
+    <h2>GAME OVER</h2>
+    <div class="stats-finales">
+      Puntos: <span id="pts-finales">0</span> · Tu récord: <span id="record-local">0</span>
+    </div>
+
+    <div class="aviso-top" id="aviso-top">¡ENTRASTE EN EL TOP 5! Pon tu nombre:</div>
+    <div class="form-record" id="form-record">
+      <input type="text" id="input-nombre" maxlength="14" placeholder="Tu nombre..." autocomplete="off">
+      <button type="button" id="btn-guardar">Guardar</button>
+    </div>
+    <div id="estado-envio"></div>
+
+    <div class="ranking-box">
+      <div class="ranking-titulo">Top 5 Global (Tiempo real)</div>
+      <ul id="lista-ranking">
+        <li><span>Cargando récords...</span><span>—</span></li>
+      </ul>
+    </div>
+
+    <button type="button" id="btn-reintentar">Jugar otra vez</button>
+  </div>
+</div>
+
+<script>
+  const DB_URL = "https://rebote-7e4f3-default-rtdb.firebaseio.com";
+  const LIMITE_TOP = 5;
+
+  const canvas = document.getElementById("juego");
+  const ctx = canvas.getContext("2d");
+
+  const panelGameOver = document.getElementById("panel-gameover");
+  const ptsFinalesEl = document.getElementById("pts-finales");
+  const recordLocalEl = document.getElementById("record-local");
+  const avisoTopEl = document.getElementById("aviso-top");
+  const formRecordEl = document.getElementById("form-record");
+  const inputNombre = document.getElementById("input-nombre");
+  const btnGuardar = document.getElementById("btn-guardar");
+  const estadoEnvioEl = document.getElementById("estado-envio");
+  const listaRankingEl = document.getElementById("lista-ranking");
+  const btnReintentar = document.getElementById("btn-reintentar");
+
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function tocarSonido(tipo) {
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    const ahora = audioCtx.currentTime;
+
+    if (tipo === "salto") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(280, ahora);
+      osc.frequency.exponentialRampToValueAtTime(560, ahora + 0.12);
+      gain.gain.setValueAtTime(0.15, ahora);
+      gain.gain.exponentialRampToValueAtTime(0.01, ahora + 0.12);
+      osc.start(ahora);
+      osc.stop(ahora + 0.12);
+    } else if (tipo === "romper") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(180, ahora);
+      osc.frequency.exponentialRampToValueAtTime(70, ahora + 0.15);
+      gain.gain.setValueAtTime(0.2, ahora);
+      gain.gain.exponentialRampToValueAtTime(0.01, ahora + 0.15);
+      osc.start(ahora);
+      osc.stop(ahora + 0.15);
+    } else if (tipo === "gameover") {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(240, ahora);
+      osc.frequency.linearRampToValueAtTime(80, ahora + 0.4);
+      gain.gain.setValueAtTime(0.15, ahora);
+      gain.gain.exponentialRampToValueAtTime(0.01, ahora + 0.4);
+      osc.start(ahora);
+      osc.stop(ahora + 0.4);
+    }
+  }
+
+  const biomas = [
+    { min: 0,    nombre: "NOCHE URBANA",  top: [30, 30, 46],   bot: [24, 24, 37] },
+    { min: 1500, nombre: "ATARDECER",     top: [76, 29, 149],  bot: [157, 23, 77] },
+    { min: 3500, nombre: "ESPACIO",       top: [15, 23, 42],   bot: [2, 6, 23] },
+    { min: 6000, nombre: "ZONA NEÓN",     top: [6, 78, 59],    bot: [17, 24, 39] }
+  ];
+
+  let colorTop = [...biomas[0].top];
+  let colorBot = [...biomas[0].bot];
+  let estrellas = Array.from({ length: 35 }, () => ({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    r: Math.random() * 1.8 + 0.5,
+    vel: Math.random() * 0.4 + 0.1
+  }));
+
+  let bola = { x: 200, y: 300, r: 12, vx: 0, vy: 0, gravedad: 0.4, salto: -11, estela: [] };
+  let plataformas = [];
+  let particulas = [];
+  let puntos = 0;
+  let record = Number(localStorage.getItem("rebote_record") || 0);
+  let estado = "jugando";
+  let teclas = {};
+  let ultimaFueFragil = false;
+  let yaGuardoEnPartida = false;
+  let pollRankingInterval = null;
+
+  function escaparTexto(str) {
+    return String(str).replace(/[&<>"']/g, m => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[m]));
+  }
+
+  function entraEnTop(score, listaOrdenada) {
+    if (score <= 0) return false;
+    if (listaOrdenada.length < LIMITE_TOP) return true;
+    const ultimoDelTop = listaOrdenada[LIMITE_TOP - 1];
+    return score > ultimoDelTop.puntos;
+  }
+
+  async function obtenerListaRanking() {
+    const res = await fetch(`${DB_URL}/records.json`);
+    if (!res.ok) throw new Error("Error de red");
+    const data = await res.json();
+    if (!data) return [];
+    return Object.values(data)
+      .filter(item => item && typeof item.puntos === "number" && item.nombre)
+      .sort((a, b) => b.puntos - a.puntos);
+  }
+
+  function pintarRanking(lista) {
+    const top = lista.slice(0, LIMITE_TOP);
+    if (top.length === 0) {
+      listaRankingEl.innerHTML = "<li><span>Sin récords aún. ¡Sé el primero!</span><span>0</span></li>";
+      return;
+    }
+    listaRankingEl.innerHTML = top.map((item, i) => {
+      const medalla = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `#${i + 1}`;
+      return `<li><span>${medalla} ${escaparTexto(item.nombre)}</span><strong>${item.puntos}</strong></li>`;
+    }).join("");
+  }
+
+  async function cargarRankingGlobal(evaluarEntradaTop = false) {
+    try {
+      const lista = await obtenerListaRanking();
+      pintarRanking(lista);
+
+      if (evaluarEntradaTop && estado === "gameover" && !yaGuardoEnPartida) {
+        if (entraEnTop(puntos, lista)) {
+          avisoTopEl.style.display = "block";
+          formRecordEl.style.display = "flex";
+          btnGuardar.disabled = false;
+          estadoEnvioEl.textContent = "";
+        } else {
+          avisoTopEl.style.display = "none";
+          formRecordEl.style.display = "none";
+          estadoEnvioEl.textContent = "No entró en el Top 5 esta vez.";
+        }
+      }
+    } catch (err) {
+      listaRankingEl.innerHTML = "<li><span>No se pudo cargar el ranking</span><span>—</span></li>";
+      if (evaluarEntradaTop && estado === "gameover" && !yaGuardoEnPartida && puntos > 0) {
+        avisoTopEl.style.display = "none";
+        formRecordEl.style.display = "none";
+        estadoEnvioEl.textContent = "Sin conexión con el ranking.";
+      }
+    }
+  }
+
+  async function guardarRecordGlobal() {
+    if (yaGuardoEnPartida || puntos <= 0) return;
+    const nombreLimpio = inputNombre.value.trim().slice(0, 14);
+    if (!nombreLimpio) {
+      estadoEnvioEl.textContent = "Escribe un nombre antes de guardar.";
+      inputNombre.focus();
+      return;
+    }
+
+    btnGuardar.disabled = true;
+    estadoEnvioEl.textContent = "Guardando récord...";
+
+    try {
+      const res = await fetch(`${DB_URL}/records.json`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombre: nombreLimpio,
+          puntos: puntos,
+          fecha: Date.now()
+        })
+      });
+      if (!res.ok) throw new Error("Error al guardar");
+      localStorage.setItem("rebote_ultimo_nombre", nombreLimpio);
+      yaGuardoEnPartida = true;
+      avisoTopEl.style.display = "none";
+      formRecordEl.style.display = "none";
+      estadoEnvioEl.textContent = "¡Guardado en el marcador global!";
+      await cargarRankingGlobal(false);
+    } catch (err) {
+      btnGuardar.disabled = false;
+      estadoEnvioEl.textContent = "Error al guardar. Revisa la conexión o reglas de Firebase.";
+    }
+  }
+
+  function mostrarGameOver() {
+    estado = "gameover";
+    tocarSonido("gameover");
+    ptsFinalesEl.textContent = puntos;
+    recordLocalEl.textContent = record;
+    yaGuardoEnPartida = false;
+    avisoTopEl.style.display = "none";
+    formRecordEl.style.display = "none";
+    estadoEnvioEl.textContent = puntos > 0 ? "Comprobando si entras en el Top 5..." : "";
+    inputNombre.value = localStorage.getItem("rebote_ultimo_nombre") || "";
+
+    panelGameOver.style.display = "flex";
+    cargarRankingGlobal(true);
+
+    clearInterval(pollRankingInterval);
+    pollRankingInterval = setInterval(() => {
+      if (estado === "gameover") cargarRankingGlobal(false);
+    }, 5000);
+  }
+
+  function iniciar() {
+    clearInterval(pollRankingInterval);
+    panelGameOver.style.display = "none";
+    bola.x = 200;
+    bola.y = 300;
+    bola.vx = 0;
+    bola.vy = -8;
+    bola.estela = [];
+    puntos = 0;
+    estado = "jugando";
+    plataformas = [];
+    particulas = [];
+    ultimaFueFragil = false;
+    colorTop = [...biomas[0].top];
+    colorBot = [...biomas[0].bot];
+
+    plataformas.push({ x: 150, y: 450, w: 100, h: 12, tipo: "normal", dir: 0, rota: false });
+    for (let i = 1; i < 8; i++) {
+      crearPlataforma(450 - i * 78);
+    }
+  }
+
+  function crearPlataforma(y) {
+    let w = Math.max(66, 85 - Math.floor(puntos / 1200) * 2);
+    let x = Math.random() * (canvas.width - w);
+    let r = Math.random();
+    let tipo = "normal";
+    let dir = 0;
+    let velExtra = Math.min(2.2, puntos / 2800);
+
+    if (!ultimaFueFragil && r < 0.22) {
+      tipo = "fragil";
+      ultimaFueFragil = true;
+    } else {
+      ultimaFueFragil = false;
+      if (r < 0.62) {
+        tipo = "movil";
+        let base = 1.8 + velExtra;
+        dir = Math.random() < 0.5 ? base : -base;
+      }
+    }
+
+    plataformas.push({ x, y, w, h: 12, tipo, dir, rota: false });
+  }
+
+  function crearParticulas(x, y, color) {
+    for (let i = 0; i < 10; i++) {
+      particulas.push({
+        x, y,
+        vx: (Math.random() - 0.5) * 6,
+        vy: (Math.random() - 0.5) * 6,
+        vida: 1,
+        color
+      });
+    }
+  }
+
+  function soltarControlesTactiles() {
+    teclas["ArrowLeft"] = false;
+    teclas["ArrowRight"] = false;
+  }
+
+  btnGuardar.addEventListener("click", guardarRecordGlobal);
+  inputNombre.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      guardarRecordGlobal();
+    }
+  });
+  btnReintentar.addEventListener("click", iniciar);
+
+  window.addEventListener("keydown", e => {
+    if (document.activeElement === inputNombre) return;
+    teclas[e.key] = true;
+  });
+  window.addEventListener("keyup", e => {
+    if (document.activeElement === inputNombre) return;
+    teclas[e.key] = false;
+  });
+
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+  canvas.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    if (estado !== "jugando") return;
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const rect = canvas.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    if (clickX < rect.width / 2) {
+      teclas["ArrowLeft"] = true;
+      teclas["ArrowRight"] = false;
+    } else {
+      teclas["ArrowRight"] = true;
+      teclas["ArrowLeft"] = false;
+    }
+  });
+
+  window.addEventListener("pointerup", soltarControlesTactiles);
+  window.addEventListener("pointercancel", soltarControlesTactiles);
+  window.addEventListener("blur", soltarControlesTactiles);
+
+  function obtenerBiomaActual() {
+    let actual = biomas[0];
+    for (let b of biomas) {
+      if (puntos >= b.min) actual = b;
+    }
+    return actual;
+  }
+
+  function actualizar() {
+    const objetivo = obtenerBiomaActual();
+    for (let i = 0; i < 3; i++) {
+      colorTop[i] += (objetivo.top[i] - colorTop[i]) * 0.03;
+      colorBot[i] += (objetivo.bot[i] - colorBot[i]) * 0.03;
+    }
+
+    particulas.forEach(pt => {
+      pt.x += pt.vx;
+      pt.y += pt.vy;
+      pt.vida -= 0.04;
+    });
+    particulas = particulas.filter(pt => pt.vida > 0);
+
+    if (estado !== "jugando") return;
+
+    bola.estela.push({ x: bola.x, y: bola.y });
+    if (bola.estela.length > 8) bola.estela.shift();
+
+    if (teclas["ArrowLeft"] || teclas["a"] || teclas["A"]) bola.vx = -5.2;
+    else if (teclas["ArrowRight"] || teclas["d"] || teclas["D"]) bola.vx = 5.2;
+    else bola.vx *= 0.85;
+
+    bola.x += bola.vx;
+    if (bola.x < 0) bola.x = canvas.width;
+    if (bola.x > canvas.width) bola.x = 0;
+
+    bola.vy += bola.gravedad;
+    bola.y += bola.vy;
+
+    if (bola.y < 250 && bola.vy < 0) {
+      let diff = 250 - bola.y;
+      bola.y = 250;
+      puntos += Math.floor(diff);
+      if (puntos > record) {
+        record = puntos;
+        localStorage.setItem("rebote_record", record);
+      }
+
+      estrellas.forEach(s => {
+        s.y += diff * s.vel;
+        if (s.y > canvas.height) { s.y = 0; s.x = Math.random() * canvas.width; }
+      });
+
+      plataformas.forEach(p => p.y += diff);
+
+      while (plataformas.length > 0 && plataformas[0].y > canvas.height) {
+        plataformas.shift();
+        crearPlataforma(plataformas[plataformas.length - 1].y - 78);
+      }
+    }
+
+    plataformas.forEach(p => {
+      if (p.rota) return;
+
+      if (p.tipo === "movil") {
+        p.x += p.dir;
+        if (p.x <= 0 || p.x + p.w >= canvas.width) p.dir *= -1;
+      }
+
+      if (
+        bola.vy > 0 &&
+        bola.x + bola.r > p.x &&
+        bola.x - bola.r < p.x + p.w &&
+        bola.y + bola.r >= p.y &&
+        bola.y + bola.r <= p.y + p.h + bola.vy
+      ) {
+        bola.vy = bola.salto;
+        if (p.tipo === "fragil") {
+          p.rota = true;
+          tocarSonido("romper");
+          crearParticulas(p.x + p.w / 2, p.y, "#facc15");
+        } else {
+          tocarSonido("salto");
+          crearParticulas(bola.x, p.y, "#ffffff");
+        }
+      }
+    });
+
+    if (bola.y > canvas.height + 20) {
+      mostrarGameOver();
+    }
+  }
+
+  function dibujar() {
+    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    grad.addColorStop(0, `rgb(${Math.round(colorTop[0])}, ${Math.round(colorTop[1])}, ${Math.round(colorTop[2])})`);
+    grad.addColorStop(1, `rgb(${Math.round(colorBot[0])}, ${Math.round(colorBot[1])}, ${Math.round(colorBot[2])})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+    estrellas.forEach(s => {
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    plataformas.forEach(p => {
+      if (p.rota) return;
+      if (p.tipo === "movil") ctx.fillStyle = "#38bdf8";
+      else if (p.tipo === "fragil") ctx.fillStyle = "#facc15";
+      else ctx.fillStyle = "#4ade80";
+
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 6);
+      ctx.fill();
+    });
+
+    particulas.forEach(pt => {
+      ctx.globalAlpha = pt.vida;
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(pt.x, pt.y, 4, 4);
+    });
+    ctx.globalAlpha = 1;
+
+    bola.estela.forEach((pos, idx) => {
+      ctx.globalAlpha = (idx / bola.estela.length) * 0.35;
+      ctx.fillStyle = "#fb7185";
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, bola.r * (idx / bola.estela.length), 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = "#fb7185";
+    ctx.beginPath();
+    ctx.arc(bola.x, bola.y, bola.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const bioma = obtenerBiomaActual();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillText("Puntos: " + puntos, 15, 30);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "13px sans-serif";
+    ctx.fillText("Récord: " + record, 15, 50);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText(bioma.nombre, canvas.width - 15, 28);
+    ctx.textAlign = "left";
+  }
+
+  function bucle() {
+    actualizar();
+    dibujar();
+    requestAnimationFrame(bucle);
+  }
+
+  iniciar();
+  bucle();
+</script>
+</body>
+</html>
