@@ -230,19 +230,26 @@
   const listaRankingEl = document.getElementById("lista-ranking");
   const btnReintentar = document.getElementById("btn-reintentar");
 
+  function obtenerDeviceId() {
+    let id = localStorage.getItem("rebote_device_id");
+    if (!id) {
+      id = "dev_" + (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + "_" + Date.now());
+      localStorage.setItem("rebote_device_id", id);
+    }
+    return id;
+  }
+
+  const DEVICE_ID = obtenerDeviceId();
+
   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   let audioActivo = true;
   let pasoMusica = 0;
   let musicaTimer = null;
 
   const pistasMusica = [
-    // Pista 0: Arcade nocturno suave
     { bpmMs: 220, tipo: "triangle", notas: [261.63, 329.63, 392.00, 523.25, 392.00, 329.63, 293.66, 392.00] },
-    // Pista 1: Atardecer synth
     { bpmMs: 205, tipo: "sine", notas: [293.66, 369.99, 440.00, 587.33, 493.88, 440.00, 369.99, 329.63] },
-    // Pista 2: Pulso espacial
     { bpmMs: 190, tipo: "sine", notas: [220.00, 329.63, 440.00, 659.25, 587.33, 440.00, 329.63, 246.94] },
-    // Pista 3: Ritmo alto nivel (15k+)
     { bpmMs: 170, tipo: "triangle", notas: [329.63, 392.00, 493.88, 659.25, 587.33, 493.88, 392.00, 440.00] }
   ];
 
@@ -331,13 +338,13 @@
   });
 
   const biomas = [
-    { min: 0,     nombre: "NOCHE URBANA",     top: [30, 30, 46],   bot: [24, 24, 37] },
-    { min: 1500,  nombre: "ATARDECER",        top: [76, 29, 149],  bot: [157, 23, 77] },
-    { min: 3500,  nombre: "ESPACIO",          top: [15, 23, 42],   bot: [2, 6, 23] },
-    { min: 6000,  nombre: "ZONA NEÓN",        top: [6, 78, 59],    bot: [17, 24, 39] },
-    { min: 8500,  nombre: "AURORA BOREAL",    top: [13, 59, 102],  bot: [20, 120, 98] },
-    { min: 11500, nombre: "SUPERNOVA",        top: [112, 26, 117], bot: [49, 16, 66] },
-    { min: 15000, nombre: "HORIZONTE CÓSMICO",top: [30, 27, 75],   bot: [127, 29, 29] }
+    { min: 0,     nombre: "NOCHE URBANA",      top: [30, 30, 46],   bot: [24, 24, 37] },
+    { min: 1500,  nombre: "ATARDECER",         top: [76, 29, 149],  bot: [157, 23, 77] },
+    { min: 3500,  nombre: "ESPACIO",           top: [15, 23, 42],   bot: [2, 6, 23] },
+    { min: 6000,  nombre: "ZONA NEÓN",         top: [6, 78, 59],    bot: [17, 24, 39] },
+    { min: 8500,  nombre: "AURORA BOREAL",     top: [13, 59, 102],  bot: [20, 120, 98] },
+    { min: 11500, nombre: "SUPERNOVA",         top: [112, 26, 117], bot: [49, 16, 66] },
+    { min: 15000, nombre: "HORIZONTE CÓSMICO", top: [30, 27, 75],   bot: [127, 29, 29] }
   ];
 
   let colorTop = [...biomas[0].top];
@@ -376,6 +383,11 @@
     }[m]));
   }
 
+  function claveJugador(item) {
+    if (item.deviceId) return "dev:" + item.deviceId;
+    return "nom:" + String(item.nombre || "").trim().toLowerCase();
+  }
+
   function entraEnTop(score, listaOrdenada) {
     if (score <= 0) return false;
     if (listaOrdenada.length < LIMITE_TOP) return true;
@@ -383,14 +395,35 @@
     return score > ultimoDelTop.puntos;
   }
 
-  async function obtenerListaRanking() {
+  async function obtenerEntradasConClave() {
     const res = await fetch(`${DB_URL}/records.json`);
     if (!res.ok) throw new Error("Error de red");
     const data = await res.json();
     if (!data) return [];
-    return Object.values(data)
-      .filter(item => item && typeof item.puntos === "number" && item.nombre)
+
+    return Object.entries(data)
+      .map(([id, item]) => ({ id, ...item }))
+      .filter(item => item && typeof item.puntos === "number" && item.nombre);
+  }
+
+  function deduplicarPorMaximo(entradas) {
+    const mejoresPorJugador = new Map();
+
+    for (const item of entradas) {
+      const clave = claveJugador(item);
+      const actual = mejoresPorJugador.get(clave);
+      if (!actual || item.puntos > actual.puntos) {
+        mejoresPorJugador.set(clave, item);
+      }
+    }
+
+    return Array.from(mejoresPorJugador.values())
       .sort((a, b) => b.puntos - a.puntos);
+  }
+
+  async function obtenerListaRanking() {
+    const entradas = await obtenerEntradasConClave();
+    return deduplicarPorMaximo(entradas);
   }
 
   function pintarRanking(lista) {
@@ -445,16 +478,49 @@
     estadoEnvioEl.textContent = "Guardando récord...";
 
     try {
-      const res = await fetch(`${DB_URL}/records.json`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nombre: nombreLimpio,
-          puntos: puntos,
-          fecha: Date.now()
-        })
-      });
-      if (!res.ok) throw new Error("Error al guardar");
+      const entradasActuales = await obtenerEntradasConClave();
+      const registroExistente = entradasActuales
+        .filter(item =>
+          item.deviceId === DEVICE_ID ||
+          claveJugador(item) === claveJugador({ nombre: nombreLimpio, deviceId: DEVICE_ID })
+        )
+        .sort((a, b) => b.puntos - a.puntos)[0];
+
+      if (registroExistente) {
+        if (puntos <= registroExistente.puntos) {
+          yaGuardoEnPartida = true;
+          avisoTopEl.style.display = "none";
+          formRecordEl.style.display = "none";
+          estadoEnvioEl.textContent = `Ya tienes un récord mayor o igual (${registroExistente.puntos}).`;
+          await cargarRankingGlobal(false);
+          return;
+        }
+
+        const resPatch = await fetch(`${DB_URL}/records/${registroExistente.id}.json`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            nombre: nombreLimpio,
+            puntos: puntos,
+            fecha: Date.now(),
+            deviceId: DEVICE_ID
+          })
+        });
+        if (!resPatch.ok) throw new Error("Error al actualizar");
+      } else {
+        const resPost = await fetch(`${DB_URL}/records.json`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            nombre: nombreLimpio,
+            puntos: puntos,
+            fecha: Date.now(),
+            deviceId: DEVICE_ID
+          })
+        });
+        if (!resPost.ok) throw new Error("Error al guardar");
+      }
+
       localStorage.setItem("rebote_ultimo_nombre", nombreLimpio);
       yaGuardoEnPartida = true;
       avisoTopEl.style.display = "none";
